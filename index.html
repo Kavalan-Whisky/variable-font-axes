@@ -1,0 +1,302 @@
+<!doctype html>
+<html lang="zh-Hant">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>可變字體軸 Variable Font Axes</title>
+<style>
+:root{--bg:#101014;--panel:#1a1a22;--ink:#f2efe6;--muted:#a9a49a;--accent:#ffb340;--accent2:#5fd0c5;--line:#333340}
+*{box-sizing:border-box}body{margin:0;font-family:system-ui,-apple-system,"Noto Sans TC","PingFang TC",sans-serif;background:var(--bg);color:var(--ink);line-height:1.55}
+header{padding:28px 18px 8px;max-width:1080px;margin:auto}h1{margin:0;font-size:clamp(28px,6vw,46px);letter-spacing:.02em}h1 span{color:var(--accent)}
+.sub{color:var(--muted);max-width:760px}main{max-width:1080px;margin:auto;padding:14px 18px 30px;display:grid;gap:16px}
+.card{background:var(--panel);border:1px solid var(--line);border-radius:16px;padding:16px}
+canvas{width:100%;height:auto;display:block;background:#14141b;border-radius:12px;border:1px solid var(--line)}
+.controls{display:grid;gap:14px}@media(min-width:760px){.controls{grid-template-columns:1fr 1fr}.grid2{display:grid;grid-template-columns:1.5fr 1fr;gap:16px}}
+label{display:block;font-weight:700;margin-bottom:4px}label output{color:var(--accent);font-variant-numeric:tabular-nums}
+input[type=range]{width:100%;accent-color:var(--accent)}input[type=text]{width:100%;padding:10px;border-radius:10px;border:1px solid var(--line);background:#101014;color:var(--ink);font-size:17px}
+.btns{display:flex;flex-wrap:wrap;gap:8px}button{background:#262633;color:var(--ink);border:1px solid var(--line);border-radius:999px;padding:8px 14px;cursor:pointer;font-size:15px}
+button[aria-pressed=true],button:hover{border-color:var(--accent);color:var(--accent)}
+.stats{display:grid;grid-template-columns:repeat(auto-fit,minmax(130px,1fr));gap:10px}.stat{background:#121218;border:1px solid var(--line);border-radius:12px;padding:10px}.stat b{display:block;font-size:22px;color:var(--accent2);font-variant-numeric:tabular-nums}.stat span{color:var(--muted);font-size:13px}
+code{color:var(--accent2);word-break:break-all}.note{color:var(--muted);font-size:14px}footer{max-width:1080px;margin:auto;padding:0 18px 34px;color:var(--muted);font-size:14px}
+.check{display:flex;gap:16px;flex-wrap:wrap}.check label{font-weight:400}
+</style>
+</head>
+<body>
+<header>
+<h1>可變字體軸 <span>Variable Font Axes</span></h1>
+<p class="sub">不載入任何字體檔：每個字形都是手寫的向量輪廓點陣列。拖動 wght／wdth／opsz，程式以 OpenType <code>gvar</code> 式的 delta 內插——預設輪廓加上各軸極端母版（master）的位移向量，依正規化軸座標加權——逐點算出新輪廓。</p>
+</header>
+<main>
+<section class="card">
+<div class="btns" id="glyphBtns" aria-label="選擇字形"></div>
+<div style="height:12px"></div>
+<canvas id="stage" width="960" height="560" aria-label="內插字形預覽"></canvas>
+<div style="height:10px"></div>
+<div class="check">
+<label><input type="checkbox" id="showPoints" checked> 顯示輪廓點（點對應關係）</label>
+<label><input type="checkbox" id="showGhosts" checked> 顯示母版殘影</label>
+<label><input type="checkbox" id="showWord" checked> 下方顯示詞彙預覽</label>
+</div>
+</section>
+<div class="grid2">
+<section class="card controls" aria-label="軸控制">
+<div><label for="wght">wght 字重 <output id="wghtOut">400</output></label>
+<input id="wght" type="range" min="100" max="900" step="1" value="400"><div class="note">100 細 – 400 預設 – 900 黑</div></div>
+<div><label for="wdth">wdth 字寬 <output id="wdthOut">100</output></label>
+<input id="wdth" type="range" min="50" max="125" step="1" value="100"><div class="note">50 窄 – 100 預設 – 125 寬</div></div>
+<div><label for="opsz">opsz 光學尺寸 <output id="opszOut">14</output></label>
+<input id="opsz" type="range" min="8" max="144" step="1" value="14"><div class="note">小尺寸：x-height 高、筆畫粗；大尺寸：對比強、筆畫細</div></div>
+<div><label for="word">預覽詞彙（可用字母 H A R n a e o）</label>
+<input id="word" type="text" value="Hand" maxlength="12"></div>
+<div class="btns">
+<button data-preset="100,100,14">Thin</button><button data-preset="400,100,14">Regular</button>
+<button data-preset="900,100,14">Black</button><button data-preset="700,62,14">Condensed Bold</button>
+<button data-preset="300,115,144">Display Light</button><button data-preset="650,100,8">Caption</button>
+<button id="play">▶ 掃描 wght 軸</button>
+</div>
+</section>
+<section class="card">
+<h2 style="margin-top:0">內插讀數</h2>
+<div class="stats">
+<div class="stat"><b id="stStem">–</b><span>主筆畫寬（units）</span></div>
+<div class="stat"><b id="stAdv">–</b><span>advance 寬（units）</span></div>
+<div class="stat"><b id="stBounds">–</b><span>輪廓寬 × 高</span></div>
+<div class="stat"><b id="stPts">–</b><span>輪廓點總數</span></div>
+</div>
+<p class="note">正規化座標（−1…+1，OpenType 慣例）：<code id="normOut">–</code></p>
+<p class="note">公式：<code>p = p₀ + f<sub>wght</sub>·Δ<sub>wght</sub> + f<sub>wdth</sub>·Δ<sub>wdth</sub> + f<sub>opsz</sub>·Δ<sub>opsz</sub></code>，其中 Δ 是該軸極端母版相對預設母版的逐點位移；f 為負時改用最小端母版、以 |f| 朝該母版移動。所有母版點數與順序完全對應，內插才不會扭曲。</p>
+</section>
+</div>
+</main>
+<footer>免責聲明：非營利教育用途，教學示意模型。本頁字形為手寫示意輪廓，非任何真實字體，內插數學為簡化教學版，不代表完整 OpenType 規格。</footer>
+<script>
+'use strict';
+/* ---------- Hand-built glyph outlines ----------
+   Coordinate system: 1000 units/em, baseline y=0, cap height 700, x-height ~500.
+   Each glyph is built from parameters (stem, width, heights) into contour point
+   arrays. Masters are those arrays evaluated at axis extremes; every master of a
+   glyph has identical contour/point counts and ordering (point correspondence),
+   which is exactly what OpenType variation requires. */
+function ring(cx,cy,rx,ry,stem){
+  // octagonal ring: outer contour + inner counter contour (8 pts each)
+  var outer=[],inner=[],i,a;
+  for(i=0;i<8;i++){a=Math.PI/8+i*Math.PI/4;outer.push([cx+rx*Math.cos(a),cy+ry*Math.sin(a)]);}
+  for(i=0;i<8;i++){a=Math.PI/8+i*Math.PI/4;inner.push([cx+(rx-stem)*Math.cos(a),cy+(ry-stem)*Math.sin(a)]);}
+  return [outer,inner];
+}
+function buildGlyph(name,p){
+  var s=p.stem,W=p.width,cap=p.cap,xh=p.xh;
+  switch(name){
+    case 'H': return {advance:W+120,stem:s,contours:[[
+      [60,0],[60+s,0],[60+s,cap*0.44],[60+W-s,cap*0.44],[60+W-s,0],[60+W,0],
+      [60+W,cap],[60+W-s,cap],[60+W-s,cap*0.58],[60+s,cap*0.58],[60+s,cap],[60,cap]]]};
+    case 'A': { var apex=60+W/2, aw=s*1.15;
+      return {advance:W+120,stem:s,contours:[
+        [[60,0],[60+aw,0],[apex,cap],[apex-aw*0.55,cap]],                 // left diagonal
+        [[60+W-aw,0],[60+W,0],[apex+aw*0.55,cap],[apex,cap]],            // right diagonal
+        [[60+W*0.24,cap*0.30],[60+W*0.76,cap*0.30],[60+W*0.76,cap*0.30+s*0.8],[60+W*0.24,cap*0.30+s*0.8]]]};}
+    case 'R': { var bowlW=W*0.92,bowlTop=cap,bowlBot=cap*0.52;
+      return {advance:W+130,stem:s,contours:[
+        [[60,0],[60+s,0],[60+s,cap],[60,cap]],                            // stem
+        [[60,bowlBot],[60+bowlW,bowlBot],[60+bowlW,bowlTop-s],[60+bowlW*0.8,bowlTop],[60,bowlTop]], // bowl outer
+        [[60+s,bowlBot+s*0.8],[60+bowlW-s,bowlBot+s*0.8],[60+bowlW-s,bowlTop-s],[60+s,bowlTop-s]], // counter (even-odd)
+        [[60+W*0.42,bowlBot],[60+W*0.42+s,bowlBot],[60+W,0],[60+W-s*1.2,0]]]};} // leg
+    case 'n': return {advance:W*0.86+120,stem:s,contours:[[
+      [60,0],[60+s,0],[60+s,xh-s],[60+W*0.86-s,xh-s],[60+W*0.86-s,0],[60+W*0.86,0],
+      [60+W*0.86,xh],[60,xh]]]};
+    case 'a': { var r=ring(60+W*0.40,xh/2,W*0.40,xh/2,s);
+      return {advance:W*0.92+120,stem:s,contours:[r[0],r[1],
+        [[60+W*0.80-s,0],[60+W*0.80,0],[60+W*0.80,xh],[60+W*0.80-s,xh]]]};}
+    case 'e': { var r2=ring(60+W*0.42,xh/2,W*0.42,xh/2,s);
+      return {advance:W*0.92+120,stem:s,contours:[r2[0],r2[1],
+        [[60,xh*0.46],[60+W*0.84,xh*0.46],[60+W*0.84,xh*0.46+s*0.8],[60,xh*0.46+s*0.8]]]};}
+    case 'o': { var r3=ring(60+W*0.44,xh/2,W*0.44,xh/2,s);
+      return {advance:W*0.94+120,stem:s,contours:[r3[0],r3[1]]};}
+  }
+  throw new Error('unknown glyph '+name);
+}
+/* Axis definitions (OpenType style: min / default / max) */
+var AXES={
+  wght:{min:100,def:400,max:900,label:'字重'},
+  wdth:{min:50,def:100,max:125,label:'字寬'},
+  opsz:{min:8,def:14,max:144,label:'光學尺寸'}
+};
+/* Master parameter sets: default + each axis extreme (others at default).
+   opsz small = taller x-height + sturdier stem; opsz large = lower x-height,
+   finer stem, slightly narrower — classic optical-size behaviour. */
+var MASTER_PARAMS={
+  def:    {stem:82, width:560, cap:700, xh:500},
+  wghtMin:{stem:26, width:545, cap:700, xh:500},
+  wghtMax:{stem:196,width:600, cap:700, xh:505},
+  wdthMin:{stem:74, width:330, cap:700, xh:500},
+  wdthMax:{stem:88, width:740, cap:700, xh:500},
+  opszMin:{stem:104,width:585, cap:705, xh:545},
+  opszMax:{stem:52, width:530, cap:695, xh:452}
+};
+var GLYPH_NAMES=['H','A','R','n','a','e','o'];
+var GLYPHS={};
+GLYPH_NAMES.forEach(function(name){
+  GLYPHS[name]={masters:{}};
+  Object.keys(MASTER_PARAMS).forEach(function(k){
+    GLYPHS[name].masters[k]=buildGlyph(name,MASTER_PARAMS[k]);
+  });
+});
+/* OpenType axis normalization: default -> 0, min -> -1, max -> +1 (piecewise). */
+function normalizeAxis(value,axis){
+  var a=AXES[axis]; if(!a) throw new Error('unknown axis '+axis);
+  var v=Math.min(a.max,Math.max(a.min,+value));
+  if(v===a.def) return 0;
+  return v<a.def ? (v-a.def)/(a.def-a.min) : (v-a.def)/(a.max-a.def);
+}
+function normalizeAxes(axes){
+  axes=axes||{};
+  return {
+    wght:normalizeAxis(axes.wght==null?AXES.wght.def:axes.wght,'wght'),
+    wdth:normalizeAxis(axes.wdth==null?AXES.wdth.def:axes.wdth,'wdth'),
+    opsz:normalizeAxis(axes.opsz==null?AXES.opsz.def:axes.opsz,'opsz')
+  };
+}
+/* Delta interpolation: p = p0 + Σ f_axis · (p_master(axis,f) − p0).
+   At f=0 this returns the default outline exactly; at f=0.5 on one axis it is
+   the exact midpoint between default and that extreme master. */
+function interpolateGlyph(name,axes){
+  var g=GLYPHS[name]; if(!g) throw new Error('unknown glyph '+name);
+  var f=normalizeAxes(axes), m=g.masters, base=m.def;
+  var terms=[['wght',f.wght],['wdth',f.wdth],['opsz',f.opsz]].map(function(t){
+    var master=t[1]>=0?m[t[0]+'Max']:m[t[0]+'Min'];
+    return {f:Math.abs(t[1]),master:master}; // |f| toward chosen extreme; f=-1 reaches min master
+  });
+  var contours=base.contours.map(function(contour,ci){
+    return contour.map(function(pt,pi){
+      var x=pt[0],y=pt[1];
+      terms.forEach(function(t){
+        var mp=t.master.contours[ci][pi];
+        x+=t.f*(mp[0]-pt[0]); y+=t.f*(mp[1]-pt[1]);
+      });
+      return [x,y];
+    });
+  });
+  function interpScalar(key){
+    var v=base[key];
+    terms.forEach(function(t){v+=t.f*(t.master[key]-base[key]);});
+    return v;
+  }
+  return {name:name,contours:contours,advance:interpScalar('advance'),
+          stem:interpScalar('stem'),normalized:f};
+}
+function glyphBounds(contours){
+  var minX=Infinity,minY=Infinity,maxX=-Infinity,maxY=-Infinity;
+  contours.forEach(function(c){c.forEach(function(p){
+    if(p[0]<minX)minX=p[0]; if(p[0]>maxX)maxX=p[0];
+    if(p[1]<minY)minY=p[1]; if(p[1]>maxY)maxY=p[1];});});
+  return {minX:minX,minY:minY,maxX:maxX,maxY:maxY,width:maxX-minX,height:maxY-minY};
+}
+function pointCount(name){
+  return GLYPHS[name].masters.def.contours.reduce(function(n,c){return n+c.length;},0);
+}
+/* ---------------- UI ---------------- */
+var state={glyph:'H',axes:{wght:400,wdth:100,opsz:14},word:'Hand'};
+var $=function(id){return document.getElementById(id);};
+function drawGlyph(ctx,interp,x,baselineY,scale,fill,strokePts){
+  ctx.save();ctx.translate(x,baselineY);ctx.scale(scale,-scale);
+  ctx.beginPath();
+  interp.contours.forEach(function(c){
+    c.forEach(function(p,i){ if(i===0)ctx.moveTo(p[0],p[1]); else ctx.lineTo(p[0],p[1]); });
+    ctx.closePath();
+  });
+  if(fill){ctx.fillStyle=fill;ctx.fill('evenodd');}
+  ctx.lineWidth=2/scale;ctx.strokeStyle='rgba(95,208,197,.8)';ctx.stroke();
+  if(strokePts){
+    ctx.fillStyle='#ffb340';
+    interp.contours.forEach(function(c){c.forEach(function(p){
+      ctx.beginPath();ctx.arc(p[0],p[1],7/scale,0,Math.PI*2);ctx.fill();});});
+  }
+  ctx.restore();
+}
+function render(){
+  ['wght','wdth','opsz'].forEach(function(k){
+    $(k+'Out').textContent=state.axes[k]; $(k).value=state.axes[k];
+  });
+  var interp=interpolateGlyph(state.glyph,state.axes);
+  var b=glyphBounds(interp.contours);
+  $('stStem').textContent=Math.round(interp.stem);
+  $('stAdv').textContent=Math.round(interp.advance);
+  $('stBounds').textContent=Math.round(b.width)+'×'+Math.round(b.height);
+  $('stPts').textContent=pointCount(state.glyph);
+  var n=interp.normalized;
+  $('normOut').textContent='wght '+n.wght.toFixed(3)+' · wdth '+n.wdth.toFixed(3)+' · opsz '+n.opsz.toFixed(3);
+  var cv=$('stage'); if(!cv||!cv.getContext) return;
+  var ctx=null; try{ctx=cv.getContext('2d');}catch(e){}
+  if(!ctx) return;
+  ctx.clearRect(0,0,cv.width,cv.height);
+  var scale=0.52, baseY=430, x0=70;
+  // baseline / cap / x-height guides
+  ctx.strokeStyle='rgba(255,255,255,.18)';ctx.lineWidth=1;ctx.setLineDash([5,5]);
+  [0,500,700].forEach(function(y){ctx.beginPath();ctx.moveTo(30,baseY-y*scale);ctx.lineTo(cv.width-30,baseY-y*scale);ctx.stroke();});
+  ctx.setLineDash([]);ctx.fillStyle='#a9a49a';ctx.font='13px system-ui';
+  ctx.fillText('cap 700',34,baseY-700*scale-6);ctx.fillText('x-height 500',34,baseY-500*scale-6);ctx.fillText('baseline 0',34,baseY+18);
+  if($('showGhosts').checked){
+    ['wghtMin','wghtMax'].forEach(function(k){
+      var ghost={contours:GLYPHS[state.glyph].masters[k].contours};
+      drawGlyph(ctx,ghost,x0,baseY,scale,null,false);
+    });
+  }
+  drawGlyph(ctx,interp,x0,baseY,scale,'#f2efe6',$('showPoints').checked);
+  ctx.fillStyle='#ffb340';ctx.font='bold 20px system-ui';
+  ctx.fillText(state.glyph+'  wght '+state.axes.wght+' · wdth '+state.axes.wdth+' · opsz '+state.axes.opsz,x0,52);
+  if($('showWord').checked){
+    var wx=470,wy=baseY,wscale=0.34;
+    ctx.fillStyle='#a9a49a';ctx.font='13px system-ui';ctx.fillText('詞彙預覽（同軸座標）',wx,baseY-700*wscale-14);
+    state.word.split('').forEach(function(ch){
+      var name=GLYPHS[ch]?ch:'H';
+      var gi=interpolateGlyph(name,state.axes);
+      drawGlyph(ctx,gi,wx,wy,wscale,'#ffb340',false);
+      wx+=gi.advance*wscale;
+    });
+  }
+}
+function init(){
+  var wrap=$('glyphBtns');
+  GLYPH_NAMES.forEach(function(name){
+    var btn=document.createElement('button');btn.textContent=name;
+    btn.setAttribute('aria-pressed',name===state.glyph?'true':'false');
+    btn.addEventListener('click',function(){
+      state.glyph=name;
+      Array.prototype.forEach.call(wrap.children,function(c){c.setAttribute('aria-pressed',c.textContent===name?'true':'false');});
+      render();
+    });
+    wrap.appendChild(btn);
+  });
+  ['wght','wdth','opsz'].forEach(function(k){
+    $(k).addEventListener('input',function(e){state.axes[k]=+e.target.value;render();});
+  });
+  $('word').addEventListener('input',function(e){state.word=e.target.value||'H';render();});
+  ['showPoints','showGhosts','showWord'].forEach(function(id){$(id).addEventListener('change',render);});
+  Array.prototype.forEach.call(document.querySelectorAll('[data-preset]'),function(btn){
+    btn.addEventListener('click',function(){
+      var v=btn.getAttribute('data-preset').split(',').map(Number);
+      state.axes={wght:v[0],wdth:v[1],opsz:v[2]};render();
+    });
+  });
+  var playing=false,rafId=null,t0=0;
+  $('play').addEventListener('click',function(){
+    if(playing){playing=false;if(rafId&&window.cancelAnimationFrame)cancelAnimationFrame(rafId);$('play').textContent='▶ 掃描 wght 軸';return;}
+    if(!window.requestAnimationFrame) return;
+    playing=true;$('play').textContent='⏸ 停止掃描';t0=performance.now();
+    var step=function(now){
+      if(!playing) return;
+      var ph=((now-t0)/3600)%2, tri=ph<1?ph:2-ph;
+      state.axes.wght=Math.round(100+tri*800);render();
+      rafId=requestAnimationFrame(step);
+    };
+    rafId=requestAnimationFrame(step);
+  });
+  render();
+}
+init(); // script sits after the DOM it wires up
+window.__app={AXES:AXES,GLYPHS:GLYPHS,GLYPH_NAMES:GLYPH_NAMES,MASTER_PARAMS:MASTER_PARAMS,
+  normalizeAxis:normalizeAxis,normalizeAxes:normalizeAxes,interpolateGlyph:interpolateGlyph,
+  glyphBounds:glyphBounds,pointCount:pointCount,buildGlyph:buildGlyph,state:state,render:render};
+</script>
+</body>
+</html>
